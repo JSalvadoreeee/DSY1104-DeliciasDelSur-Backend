@@ -2,11 +2,13 @@ package cl.deliciasdelsur.backend.controller;
 
 import cl.deliciasdelsur.backend.dto.AuthResponse;
 import cl.deliciasdelsur.backend.dto.LoginRequest;
+import cl.deliciasdelsur.backend.dto.RefreshRequest;
 import cl.deliciasdelsur.backend.dto.RegistroRequest;
 import cl.deliciasdelsur.backend.model.Rol;
 import cl.deliciasdelsur.backend.model.Usuario;
 import cl.deliciasdelsur.backend.repository.UsuarioRepository;
 import cl.deliciasdelsur.backend.security.JwtService;
+import io.jsonwebtoken.JwtException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -15,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
@@ -27,8 +30,10 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
-@Tag(name = "Autenticación", description = "Endpoints públicos para inicio de sesión y registro de clientes")
+@Tag(name = "Autenticación", description = "Endpoints públicos para inicio de sesión, registro de clientes y renovación del token")
 public class AuthController {
+
+    private static final String MENSAJE_SESION_VENCIDA = "La sesión venció, inicia sesión nuevamente";
 
     private final AuthenticationManager authenticationManager;
     private final UsuarioRepository usuarioRepository;
@@ -36,12 +41,15 @@ public class AuthController {
     private final JwtService jwtService;
 
     @PostMapping("/login")
-    @Operation(summary = "Iniciar sesión y obtener token JWT")
+    @Operation(summary = "Iniciar sesión y obtener el token de acceso y el de renovación")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.getCorreo(), request.getPassword())
             );
+        } catch (DisabledException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("mensaje", "La cuenta se encuentra desactivada"));
         } catch (BadCredentialsException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("mensaje", "Correo o contraseña incorrectos"));
@@ -55,26 +63,7 @@ public class AuthController {
                     .body(Map.of("mensaje", "La cuenta se encuentra desactivada"));
         }
 
-        User userDetails = new User(
-                usuario.getCorreo(),
-                usuario.getPassword(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getRol().name()))
-        );
-
-        String token = jwtService.generateToken(
-                userDetails,
-                usuario.getRol().name(),
-                usuario.getId(),
-                usuario.getNombre()
-        );
-
-        return ResponseEntity.ok(AuthResponse.builder()
-                .token(token)
-                .id(usuario.getId())
-                .nombre(usuario.getNombre())
-                .correo(usuario.getCorreo())
-                .rol(usuario.getRol().name())
-                .build());
+        return ResponseEntity.ok(construirRespuesta(usuario));
     }
 
     @PostMapping("/registro")
@@ -96,26 +85,42 @@ public class AuthController {
                 .build();
 
         Usuario guardado = usuarioRepository.save(nuevoUsuario);
+        return ResponseEntity.status(HttpStatus.CREATED).body(construirRespuesta(guardado));
+    }
 
+    // Renovación: se canjea el token de renovación (7 días) por un nuevo token de acceso (30 min) y uno de renovación nuevo
+    @PostMapping("/refresh")
+    @Operation(summary = "Renovar la sesión con el token de renovación")
+    public ResponseEntity<?> refresh(@Valid @RequestBody RefreshRequest request) {
+        String correo;
+        try {
+            correo = jwtService.validarRefreshToken(request.getRefreshToken());
+        } catch (JwtException | IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("mensaje", MENSAJE_SESION_VENCIDA));
+        }
+
+        // Se vuelve a leer el usuario: si lo desactivaron o lo borraron, ya no puede renovar
+        return usuarioRepository.findByCorreo(correo)
+                .filter(Usuario::getEstado)
+                .<ResponseEntity<?>>map(usuario -> ResponseEntity.ok(construirRespuesta(usuario)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("mensaje", MENSAJE_SESION_VENCIDA)));
+    }
+
+    private AuthResponse construirRespuesta(Usuario usuario) {
         User userDetails = new User(
-                guardado.getCorreo(),
-                guardado.getPassword(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + guardado.getRol().name()))
+                usuario.getCorreo(),
+                usuario.getPassword(),
+                List.of(new SimpleGrantedAuthority("ROLE_" + usuario.getRol().name()))
         );
 
-        String token = jwtService.generateToken(
-                userDetails,
-                guardado.getRol().name(),
-                guardado.getId(),
-                guardado.getNombre()
-        );
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(AuthResponse.builder()
-                .token(token)
-                .id(guardado.getId())
-                .nombre(guardado.getNombre())
-                .correo(guardado.getCorreo())
-                .rol(guardado.getRol().name())
-                .build());
+        return AuthResponse.builder()
+                .token(jwtService.generateToken(userDetails, usuario.getRol().name(), usuario.getId(), usuario.getNombre()))
+                .refreshToken(jwtService.generateRefreshToken(userDetails))
+                .id(usuario.getId())
+                .nombre(usuario.getNombre())
+                .correo(usuario.getCorreo())
+                .rol(usuario.getRol().name())
+                .build();
     }
 }

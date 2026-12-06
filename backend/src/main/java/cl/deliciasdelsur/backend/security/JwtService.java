@@ -1,6 +1,7 @@
 package cl.deliciasdelsur.backend.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,11 +18,17 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
+    private static final String TIPO_ACCESO = "access";
+    private static final String TIPO_REFRESH = "refresh";
+
     @Value("${jwt.secret}")
     private String secretKey;
 
     @Value("${jwt.expiration}")
     private long jwtExpiration;
+
+    @Value("${jwt.refresh-expiration:604800000}")
+    private long refreshExpiration;
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);
@@ -37,7 +44,29 @@ public class JwtService {
         extraClaims.put("rol", rol);
         extraClaims.put("userId", userId);
         extraClaims.put("nombre", nombre);
+        extraClaims.put("tipo", TIPO_ACCESO);
         return buildToken(extraClaims, userDetails, jwtExpiration);
+    }
+
+    // Token de larga duración que solo sirve para pedir un nuevo token de acceso
+    public String generateRefreshToken(UserDetails userDetails) {
+        Map<String, Object> extraClaims = new HashMap<>();
+        extraClaims.put("tipo", TIPO_REFRESH);
+        return buildToken(extraClaims, userDetails, refreshExpiration);
+    }
+
+    // Los tokens emitidos antes de este cambio no traen "tipo" y se tratan como de acceso
+    public boolean isAccessToken(String token) {
+        return !TIPO_REFRESH.equals(extractClaim(token, claims -> claims.get("tipo", String.class)));
+    }
+
+    // Valida firma, vencimiento y tipo del token de renovación y devuelve el correo del usuario
+    public String validarRefreshToken(String token) {
+        Claims claims = extractAllClaims(token);
+        if (!TIPO_REFRESH.equals(claims.get("tipo", String.class))) {
+            throw new JwtException("El token no es de renovación");
+        }
+        return claims.getSubject();
     }
 
     private String buildToken(Map<String, Object> extraClaims, UserDetails userDetails, long expiration) {
