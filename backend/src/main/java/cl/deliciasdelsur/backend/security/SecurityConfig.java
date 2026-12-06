@@ -31,6 +31,8 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final CustomUserDetailsService userDetailsService;
+    private final RestAuthEntryPoint authEntryPoint;
+    private final RestAccessDeniedHandler accessDeniedHandler;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -59,8 +61,21 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/boletas/mis-boletas").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/boletas/**").hasAnyRole("ADMINISTRADOR", "VENDEDOR")
 
+                        // Devoluciones: el cliente solicita y retira; el administrador las lista, aprueba y rechaza
+                        .requestMatchers(HttpMethod.POST, "/api/v1/devoluciones/**").hasAnyRole("CLIENTE", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/devoluciones/mis-devoluciones").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/devoluciones/**").hasAnyRole("CLIENTE", "ADMINISTRADOR")
+                        .requestMatchers("/api/v1/devoluciones/**").hasRole("ADMINISTRADOR")
+
+                        // Reportes: solo ADMINISTRADOR
+                        .requestMatchers("/api/v1/reportes/**").hasRole("ADMINISTRADOR")
+
                         .anyRequest().authenticated()
                 )
+                // Sin token o token vencido -> 401 en JSON; sin permiso -> 403 en JSON
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 

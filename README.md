@@ -67,12 +67,24 @@ Las rutas del backend están versionadas bajo `/api/v1`. Desde el frontend se ll
 | `/boletas` | POST | CLIENTE y ADMINISTRADOR |
 | `/boletas/mis-boletas` | GET | Cualquier usuario autenticado (solo ve las suyas) |
 | `/boletas`, `/boletas/{id}` | GET | ADMINISTRADOR y VENDEDOR |
+| `/devoluciones` | POST | CLIENTE y ADMINISTRADOR (solo sobre sus compras y dentro de 10 días) |
+| `/devoluciones/mis-devoluciones` | GET | Cualquier usuario autenticado (solo ve las suyas) |
+| `/devoluciones`, `/devoluciones/{id}` | GET | ADMINISTRADOR |
+| `/devoluciones/{id}/aprobar`, `/devoluciones/{id}/rechazar` | PUT | ADMINISTRADOR |
+| `/devoluciones/{id}` | DELETE | Dueño de la solicitud o ADMINISTRADOR (solo si sigue SOLICITADA) |
+| `/reportes/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | GET | ADMINISTRADOR |
 
 El vendedor solo puede consultar productos y órdenes. Cualquier otra operación recibe 403.
 
 ## Regla de negocio principal
 
 Al crear una boleta el servidor valida el stock, calcula el total (aplicando la oferta de cada producto) y descuenta el stock, todo dentro de una transacción. El cliente solo envía productos y cantidades.
+
+## Devoluciones y reporte de ventas
+
+**Devoluciones.** El cliente solicita desde una compra propia (máximo 10 días) indicando productos, cantidades y motivo. No puede devolver más unidades de las compradas, descontando las que ya tiene pedidas o aprobadas. El reembolso se calcula con el precio que pagó. El administrador la aprueba (se repone el stock y la boleta pasa a `DEVOLUCION_PARCIAL` o `DEVUELTA`) o la rechaza indicando el motivo. El cliente puede retirar la solicitud mientras siga `SOLICITADA`.
+
+**Reporte de ventas.** Entrega, para el rango de fechas, la cantidad de boletas, unidades vendidas, total vendido, total devuelto (devoluciones aprobadas), venta neta, ticket promedio, ventas por día y los 5 productos más vendidos. Sin fechas usa los últimos 30 días.
 
 ## Pruebas
 
