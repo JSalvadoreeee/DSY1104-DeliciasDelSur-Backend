@@ -1,4 +1,5 @@
-# Gateway: único punto de entrada, maneja el CORS y traduce la ruta pública a la del backend
+# Gateway: único punto de entrada, maneja el CORS y publica rutas con sinónimos (máscaras) en vez de los nombres reales del backend.
+# El frontend solo conoce /delicias/v1/<módulo>/<recurso>; los nombres reales (/api/v1/productos, etc.) no se exponen.
 server:
   port: 8080
 
@@ -20,9 +21,63 @@ spring:
             allowedHeaders: "*"
             maxAge: 3600
       routes:
-        - id: tienda-api
+        # Módulo ventas: rutas exactas primero (orden -1) para que no las capture la ruta general
+        - id: ventas-pedidos-propios
+          uri: ${BACKEND_URL:http://localhost:8081}
+          order: -1
+          predicates:
+            - Path=/delicias/v1/ventas/pedidos/propios
+          filters:
+            - RewritePath=/delicias/v1/ventas/pedidos/propios, /api/v1/boletas/mis-boletas
+        - id: ventas-postventa-propias
+          uri: ${BACKEND_URL:http://localhost:8081}
+          order: -1
+          predicates:
+            - Path=/delicias/v1/ventas/postventa/propias
+          filters:
+            - RewritePath=/delicias/v1/ventas/postventa/propias, /api/v1/devoluciones/mis-devoluciones
+        # Módulo catálogo
+        - id: catalogo-articulos
           uri: ${BACKEND_URL:http://localhost:8081}
           predicates:
-            - Path=/delicias/v1/**
+            - Path=/delicias/v1/catalogo/articulos/**
           filters:
-            - RewritePath=/delicias/v1/?(?<segment>.*), /api/v1/$\{segment}
+            - RewritePath=/delicias/v1/catalogo/articulos(?<segment>.*), /api/v1/productos$\{segment}
+        - id: catalogo-rubros
+          uri: ${BACKEND_URL:http://localhost:8081}
+          predicates:
+            - Path=/delicias/v1/catalogo/rubros/**
+          filters:
+            - RewritePath=/delicias/v1/catalogo/rubros(?<segment>.*), /api/v1/categorias$\{segment}
+        # Módulo ventas
+        - id: ventas-pedidos
+          uri: ${BACKEND_URL:http://localhost:8081}
+          predicates:
+            - Path=/delicias/v1/ventas/pedidos/**
+          filters:
+            - RewritePath=/delicias/v1/ventas/pedidos(?<segment>.*), /api/v1/boletas$\{segment}
+        - id: ventas-postventa
+          uri: ${BACKEND_URL:http://localhost:8081}
+          predicates:
+            - Path=/delicias/v1/ventas/postventa/**
+          filters:
+            - RewritePath=/delicias/v1/ventas/postventa(?<segment>.*), /api/v1/devoluciones$\{segment}
+        - id: ventas-informes
+          uri: ${BACKEND_URL:http://localhost:8081}
+          predicates:
+            - Path=/delicias/v1/ventas/informes/**
+          filters:
+            - RewritePath=/delicias/v1/ventas/informes(?<segment>.*), /api/v1/reportes$\{segment}
+        # Módulo cuentas
+        - id: cuentas-acceso
+          uri: ${BACKEND_URL:http://localhost:8081}
+          predicates:
+            - Path=/delicias/v1/cuentas/acceso/**
+          filters:
+            - RewritePath=/delicias/v1/cuentas/acceso(?<segment>.*), /api/v1/auth$\{segment}
+        - id: cuentas-personas
+          uri: ${BACKEND_URL:http://localhost:8081}
+          predicates:
+            - Path=/delicias/v1/cuentas/personas/**
+          filters:
+            - RewritePath=/delicias/v1/cuentas/personas(?<segment>.*), /api/v1/usuarios$\{segment}

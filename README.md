@@ -86,6 +86,28 @@ Al crear una boleta el servidor valida el stock, calcula el total (aplicando la 
 
 **Reporte de ventas.** Entrega, para el rango de fechas, la cantidad de boletas, unidades vendidas, total vendido, total devuelto (devoluciones aprobadas), venta neta, ticket promedio, ventas por día y los 5 productos más vendidos. Sin fechas usa los últimos 30 días.
 
+## Gateway: máscaras de rutas
+
+El frontend no usa los nombres reales del backend. El Gateway (puerto 8080) publica sinónimos agrupados por módulo y los traduce con `RewritePath`. Las rutas reales (`/api/v1/...`) no se exponen por el Gateway.
+
+| Módulo | Ruta pública (frontend) | Ruta real (backend) |
+|---|---|---|
+| Catálogo | `/delicias/v1/catalogo/articulos` | `/api/v1/productos` |
+| Catálogo | `/delicias/v1/catalogo/rubros` | `/api/v1/categorias` |
+| Ventas | `/delicias/v1/ventas/pedidos` | `/api/v1/boletas` |
+| Ventas | `/delicias/v1/ventas/pedidos/propios` | `/api/v1/boletas/mis-boletas` |
+| Ventas | `/delicias/v1/ventas/postventa` | `/api/v1/devoluciones` |
+| Ventas | `/delicias/v1/ventas/postventa/propias` | `/api/v1/devoluciones/mis-devoluciones` |
+| Ventas | `/delicias/v1/ventas/informes` | `/api/v1/reportes` |
+| Cuentas | `/delicias/v1/cuentas/acceso` | `/api/v1/auth` |
+| Cuentas | `/delicias/v1/cuentas/personas` | `/api/v1/usuarios` |
+
+Swagger documenta el backend con sus rutas reales en http://localhost:8081/swagger-ui.html.
+
+## Renovación del token JWT
+
+El login entrega dos tokens: el de **acceso** (30 minutos, se envía en `Authorization: Bearer`) y el de **renovación** (7 días). Cuando el de acceso vence, el frontend llama a `POST /cuentas/acceso/refresh` con `{"refreshToken": "..."}` y recibe un par nuevo. El token de renovación no sirve para llamar a la API y el de acceso no sirve para renovar. Si el usuario fue desactivado, la renovación falla con 401 y debe iniciar sesión otra vez.
+
 ## Pruebas
 
 Pruebas unitarias (JUnit 5 y Mockito) de los servicios:
